@@ -1,6 +1,6 @@
 import re
 from PyQt6.QtWidgets import (
-    QSplitter, QSplitterHandle, QTreeWidget, QTextEdit, QLabel, QLineEdit
+    QSplitter, QSplitterHandle, QTreeWidget, QTextEdit, QLabel, QLineEdit, QApplication
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor, QTextCharFormat, QAction, QColor, QBrush
@@ -239,6 +239,26 @@ class IndentedTextEditor(QTextEdit):
         self.focused.emit(self)
 
     def keyPressEvent(self, event):
+        ctrl_shift = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+        if event.key() == Qt.Key.Key_V and event.modifiers() == ctrl_shift:
+            self.paste_plain_text()
+            event.accept()
+            return
+
+        # Qt resets the block format instead of adding a paragraph when Enter is pressed on an
+        # empty line that has a custom format (ours are all justified + indented), so insert the
+        # paragraph ourselves. Shift+Enter (line break) is still left to Qt.
+        no_extra_modifiers = (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() in no_extra_modifiers:
+            cursor = self.textCursor()
+            cursor.beginEditBlock()  # the whole Enter press is a single undo step
+            cursor.insertBlock()
+            self.apply_paragraph_indent(cursor)
+            cursor.endEditBlock()
+            self.setTextCursor(cursor)  # also scrolls the new line into view
+            event.accept()
+            return
+
         if event.modifiers() == Qt.KeyboardModifier.NoModifier:
             cursor = self.textCursor()
             block = cursor.block()
@@ -266,8 +286,16 @@ class IndentedTextEditor(QTextEdit):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.apply_paragraph_indent()
 
-    def apply_paragraph_indent(self):
-        cursor = self.textCursor()
+    def paste_plain_text(self):
+        """Pastes the clipboard as plain text, dropping fonts, colours and other source formatting."""
+        text = QApplication.clipboard().text()
+        if text:
+            self.insertPlainText(text)
+            self.ensureCursorVisible()
+
+    def apply_paragraph_indent(self, cursor=None):
+        if cursor is None:
+            cursor = self.textCursor()
         fmt = cursor.blockFormat()
         fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
         if fmt.textIndent() != self.indent_pixels:
@@ -317,8 +345,11 @@ class IndentedTextEditor(QTextEdit):
 class ManuscriptTextEditor(IndentedTextEditor):
     """Custom text editor subclass to strictly track real user typing and edits."""
     def keyPressEvent(self, event):
+        text_before = self.toPlainText()
         super().keyPressEvent(event)
-        if event.text() or event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
+        # Ctrl+A, Ctrl+C, Esc, or Backspace in an empty chapter all send key events but change
+        # nothing, so only treat the key press as an edit if the text actually changed
+        if self.toPlainText() != text_before:
             main_window = self.window()
             if main_window and not getattr(main_window, 'is_loading', False):
                 if hasattr(main_window, 'mark_dirty'):

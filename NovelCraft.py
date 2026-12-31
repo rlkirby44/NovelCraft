@@ -43,6 +43,7 @@ class NovelWriterApp(QMainWindow):
     def init_ui(self):
         toolbar = QToolBar("Main Toolbar")
         self.addToolBar(toolbar)
+        self.toolbar = toolbar
 
         new_act = toolbar.addAction("New Project")
         new_act.setShortcut(QKeySequence.StandardKey.New)
@@ -103,7 +104,8 @@ class NovelWriterApp(QMainWindow):
         self.search_timer.timeout.connect(self.refresh_search)
 
         self.search_input = SearchLineEdit()
-        self.search_input.setPlaceholderText("Search chapter (Ctrl+F)")
+        self.search_input.setObjectName("searchInput")
+        self.search_input.setPlaceholderText("Search chapter (ctrl+F)")
         self.search_input.setFixedWidth(config.SEARCH_BAR_WIDTH)
         self.search_input.textChanged.connect(self.on_search_text_changed)
         self.search_input.nextRequested.connect(self.find_next)
@@ -258,6 +260,12 @@ class NovelWriterApp(QMainWindow):
             self.italic_act.blockSignals(False)
 
     # ---------- Chapter search ----------
+    def sync_search_height(self):
+        """Makes the search box exactly as tall as the toolbar buttons (it has the same margins)."""
+        button = self.toolbar.widgetForAction(self.italic_act)
+        if button:
+            self.search_input.setFixedHeight(button.sizeHint().height())
+
     def focus_search(self):
         self.search_input.setFocus()
         self.search_input.selectAll()
@@ -519,12 +527,19 @@ class NovelWriterApp(QMainWindow):
                 QPushButton#chapterButton {{
                     min-width: {config.CHAPTER_BUTTON_MIN_WIDTH}px;
                 }}
+                QLineEdit#searchInput {{
+                    margin: {config.TOOL_BUTTON_MARGIN};
+                    padding: 0px 8px;
+                    font-size: {config.BUTTON_FONT_SIZE}px;
+                }}
                 """
 
                 full_qss = color_qss + "\n\n/* Layout Metrics from config.py */\n" + layout_qss
 
                 self.settings.setValue("last_selected_theme", theme_name)
                 QApplication.instance().setStyleSheet(full_qss)
+                self.sync_search_height()
+                QTimer.singleShot(0, self.sync_search_height)  # again once Qt has finished restyling
             except Exception as e:
                 QMessageBox.warning(self, "Theme Error", f"Could not load theme:\n{str(e)}")
 
